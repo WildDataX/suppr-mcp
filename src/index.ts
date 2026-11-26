@@ -9,7 +9,7 @@ import { SupprClient } from './client.js';
 export { SupprClient } from './client.js';
 export type * from './types.js';
 
-export const SERVER_VERSION = '1.2.0';
+export const SERVER_VERSION = '1.3.0';
 
 function toToolSuccess(payload: unknown) {
   return {
@@ -223,15 +223,22 @@ export function createSupprMcpServer(supprClient: SupprClient): McpServer {
           .boolean()
           .optional()
           .describe('AI relevance filtering (default: true)'),
+        search_mode: z
+          .enum(['basic', 'deep'])
+          .optional()
+          .describe(
+            'Search mode: "basic" (standard semantic search, default) or "deep" (multi-round deep retrieval for complex research questions)'
+          ),
       },
     },
-    async ({ query, topk, return_doc_keys, auto_select }) => {
+    async ({ query, topk, return_doc_keys, auto_select, search_mode }) => {
       try {
         const result = await supprClient.searchDocuments({
           query,
           topk,
           return_doc_keys,
           auto_select,
+          search_mode,
         });
         return toToolSuccess(result);
       } catch (error) {

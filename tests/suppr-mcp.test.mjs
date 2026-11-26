@@ -165,7 +165,7 @@ test('SupprClient surfaces business code on non-zero response and registers 5 MC
 
   const server = createSupprMcpServer(client);
   assert.ok(server);
-  assert.equal(SERVER_VERSION, '1.2.0');
+  assert.equal(SERVER_VERSION, '1.3.0');
   const registeredTools = Object.keys(server._registeredTools ?? {});
   assert.deepEqual(registeredTools.sort(), [
     'create_translation',
@@ -174,4 +174,39 @@ test('SupprClient surfaces business code on non-zero response and registers 5 MC
     'search_documents',
     'stop_translation',
   ]);
+});
+
+test('SupprClient forwards search_mode deep and rejects invalid search_mode', async () => {
+  const calls = [];
+  const client = new SupprClient('test-key', {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return jsonResponse({
+        code: 0,
+        msg: '',
+        data: {
+          search_items: [],
+          consumed_points: 20,
+        },
+      });
+    },
+  });
+
+  const res = await client.searchDocuments({
+    query: '  GLP-1 心衰  ',
+    topk: 15,
+    search_mode: 'deep',
+  });
+  assert.equal(res.consumed_points, 20);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    query: 'GLP-1 心衰',
+    topk: 15,
+    search_mode: 'deep',
+  });
+
+  await assert.rejects(
+    () => client.searchDocuments({ query: 'test', search_mode: 'ultra' }),
+    /search_mode/
+  );
 });

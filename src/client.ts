@@ -238,6 +238,25 @@ export class SupprClient {
     if (!cleanQuery) {
       throw new Error('query is required');
     }
+    const rawMode = params.search_mode?.trim();
+    let normalizedMode: 'basic' | 'deep' | undefined;
+    if (rawMode) {
+      const lower = rawMode.toLowerCase();
+      if (lower !== 'basic' && lower !== 'deep') {
+        throw new Error('search_mode must be "basic" or "deep"');
+      }
+      normalizedMode = lower;
+    }
+
+    const payload: Record<string, unknown> = {
+      ...params,
+      query: cleanQuery,
+    };
+    if (normalizedMode) {
+      payload.search_mode = normalizedMode;
+    } else {
+      delete payload.search_mode;
+    }
 
     const response = await this.fetchImpl(
       `${this.baseURL}/v1/docs/semantic_search`,
@@ -247,10 +266,7 @@ export class SupprClient {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify({
-          ...params,
-          query: cleanQuery,
-        }),
+        body: JSON.stringify(payload),
       }
     );
 

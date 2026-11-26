@@ -70,11 +70,14 @@ export interface StopTranslationResponse {
   message?: string;
 }
 
+export type SearchMode = 'basic' | 'deep';
+
 export interface DocSearchRequest {
   query: string;
   topk?: number;
   return_doc_keys?: string[];
   auto_select?: boolean;
+  search_mode?: SearchMode;
 }
 
 export interface Author {

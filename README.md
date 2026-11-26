@@ -139,12 +139,13 @@ npm install -g suppr-mcp
 - `topk`（可选）：最大返回数量（`1`–`100`，默认 `20`）
 - `return_doc_keys`（可选）：按需指定返回字段数组（如 `["title", "abstract", "doi", "pmid", "publication", "pub_year", "impact_factor", "cited_by_num", "authors", "link"]`）
 - `auto_select`（可选）：是否由 AI 自动优选高相关文献，默认 `true`
+- `search_mode`（可选）：检索模式，支持 `"basic"`（默认，标准语义检索）或 `"deep"`（多轮深度检索，适合复杂临床机制与跨学科综述问题）
 
 ---
 
 ## 支持的语言代码
 
-MCP 客户端对语言代码按字符串原样透传，不设本地白名单限制。默认覆盖 12 种高频语种，服务端扩展语言目录开启后支持最高 **152 种文档语言**（详见 [开放 API 文档](https://openapi.suppr.wilddata.cn/introduction.html)）。
+MCP 客户端对语言代码按字符串原样透传，不设本地白名单限制。默认覆盖 12 种高频语种，服务端扩展语言目录开启后支持最高 **152 种文档语言**（详见 [超能文献开发者与 API 文档中心](https://suppr.wilddata.cn/developers#languages)）。
 
 - `auto` 仅可用于 `from_lang`（源语言自动检测），`to_lang` 必须明确指定且不能与源语言相同。
 - 区分书写体系的语言请保留完整后缀，不可截断：如塞尔维亚语 `sr-latn` / `sr-cyrl`、土库曼语 `tk-latn` / `tk-cyrl`。
@@ -163,7 +164,7 @@ MCP 客户端对语言代码按字符串原样透传，不设本地白名单限�
 | 超能文献官网 | [suppr.wilddata.cn](https://suppr.wilddata.cn) |
 | AI 文档翻译 | [suppr.wilddata.cn/translate](https://suppr.wilddata.cn/translate) |
 | 深度研究（Deep Research） | [suppr.wilddata.cn/deep-research](https://suppr.wilddata.cn/deep-research) |
-| 开放 API 文档 | [openapi.suppr.wilddata.cn](https://openapi.suppr.wilddata.cn/introduction.html) |
+| 开发者与 API 文档 | [suppr.wilddata.cn/developers](https://suppr.wilddata.cn/developers) |
 | Zotero 插件 | [WildDataX/suppr-zotero-plugin](https://github.com/WildDataX/suppr-zotero-plugin) |
 | Agent Skills 插件 | [WildDataX/suppr-skills](https://github.com/WildDataX/suppr-skills) |
 | 开源科研效率模板库 | [WildDataX/awesome-suppr-research-templates](https://github.com/WildDataX/awesome-suppr-research-templates) |

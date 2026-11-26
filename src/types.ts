@@ -2,9 +2,18 @@
  * Suppr API Types
  */
 
+export type TranslationTaskStatus =
+  | 'INIT'
+  | 'PROGRESS'
+  | 'DONE'
+  | 'STOPPING'
+  | 'STOPPED'
+  | 'ERROR'
+  | (string & {});
+
 export interface TranslationTask {
   task_id: string;
-  status: 'INIT' | 'PROGRESS' | 'DONE' | 'ERROR';
+  status: TranslationTaskStatus;
   progress: number;
   consumed_point: number;
   source_file_name?: string;
@@ -14,6 +23,7 @@ export interface TranslationTask {
   target_lang: string;
   error_msg?: string | null;
   optimize_math_formula: boolean;
+  keep_entity_consistency?: boolean;
 }
 
 export interface TranslationListResponse {
@@ -23,21 +33,41 @@ export interface TranslationListResponse {
   list: TranslationTask[];
 }
 
-export interface CreateTranslationRequest {
-  file?: any;
+export interface CreateTranslationParams {
+  file_path?: string;
   file_url?: string;
+  file_name?: string;
   from_lang?: string;
   to_lang: string;
   optimize_math_formula?: boolean;
+  keep_entity_consistency?: boolean;
+}
+
+export interface CreateTranslationRequest {
+  file?: unknown;
+  file_url?: string;
+  file_name?: string;
+  from_lang?: string;
+  to_lang: string;
+  optimize_math_formula?: boolean;
+  keep_entity_consistency?: boolean;
 }
 
 export interface CreateTranslationResponse {
   task_id: string;
-  status: string;
+  status: TranslationTaskStatus;
   consumed_point: number;
   source_lang: string;
   target_lang: string;
   optimize_math_formula: boolean;
+  keep_entity_consistency?: boolean;
+}
+
+export interface StopTranslationResponse {
+  task_id: string;
+  status: TranslationTaskStatus;
+  refunded_points?: number;
+  message?: string;
 }
 
 export interface DocSearchRequest {
@@ -60,19 +90,23 @@ export interface Document {
   abstract?: string;
   doi?: string;
   pmid?: string;
+  pmcid?: string;
   pii?: string;
   link?: string;
+  snippet?: string;
   publisher?: string;
   publication?: string;
   publication_abbr?: string;
   publication_nlm_id?: string;
+  impact_factor?: number;
+  cited_by_num?: number;
   pub_year?: number;
   pub_month?: number;
   pub_day?: number;
   language?: string;
   pub_language?: string;
   pub_source_str?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SearchItem {

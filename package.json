@@ -1,8 +1,7 @@
 {
   "name": "suppr-mcp",
-  "version": "1.1.7",
-  "homepage": "https://github.com/WildDataX/suppr-mcp",
-  "description": "MCP server for Suppr API - AI-powered document translation and literature search",
+  "version": "1.2.0",
+  "description": "MCP server for Suppr API - AI-powered document translation and academic literature search",
   "type": "module",
   "bin": {
     "suppr-mcp": "./dist/index.js"
@@ -14,21 +13,38 @@
   ],
   "scripts": {
     "build": "tsup",
+    "test": "node --test tests/*.test.mjs",
     "prepare": "npm run build",
     "dev": "tsup --watch"
   },
   "keywords": [
-    "mcp", "mcp-server", "model-context-protocol",
-    "translation", "document-translation", "pdf-translator",
-    "ai-translation", "multilingual-translation",
-    "academic-search", "pubmed", "literature-search",
-    "research-papers", "semantic-search",
-    "suppr", "wilddata",
-    "claude", "cursor"
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "translation",
+    "document-translation",
+    "pdf-translator",
+    "ai-translation",
+    "multilingual-translation",
+    "academic-search",
+    "pubmed",
+    "literature-search",
+    "research-papers",
+    "semantic-search",
+    "suppr",
+    "wilddata",
+    "claude",
+    "claude-code",
+    "cursor",
+    "codex"
   ],
   "author": "WildData",
   "license": "MIT",
   "homepage": "https://suppr.wilddata.cn",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WildDataX/suppr-mcp.git"
+  },
   "private": false,
   "engines": {
     "node": ">=18.0.0"

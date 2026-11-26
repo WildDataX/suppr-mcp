@@ -1,115 +1,175 @@
-import { Blob } from "buffer";
-import { readFileSync } from "fs";
-import { basename } from "path";
+import { Blob } from 'buffer';
+import { readFileSync } from 'fs';
+import { basename } from 'path';
 import type {
+  CreateTranslationParams,
   CreateTranslationResponse,
   DocSearchRequest,
   DocSearchResponse,
+  StopTranslationResponse,
   SupprAPIResponse,
   TranslationListResponse,
   TranslationTask,
-} from "./types.js";
+} from './types.js';
+
+export interface SupprClientOptions {
+  baseURL?: string;
+  fetchImpl?: typeof fetch;
+}
 
 /**
- * Suppr API Client
+ * Suppr Open API Client
  */
 export class SupprClient {
-  private baseURL = "https://api.suppr.wilddata.cn";
-  private apiKey: string;
+  private readonly baseURL: string;
+  private readonly apiKey: string;
+  private readonly fetchImpl: typeof fetch;
 
-  constructor(apiKey: string) {
-    if (!apiKey) {
-      throw new Error("API key is required");
+  constructor(apiKey: string, options: SupprClientOptions = {}) {
+    const trimmedKey = apiKey?.trim();
+    if (!trimmedKey) {
+      throw new Error('API key is required');
     }
-    this.apiKey = apiKey;
+    this.apiKey = trimmedKey;
+    this.baseURL = (options.baseURL ?? 'https://api.suppr.wilddata.cn').replace(
+      /\/+$/,
+      ''
+    );
+    this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  /**
-   * 创建翻译任务
-   */
-  async createTranslation(params: {
-    file_path?: string;
-    file_url?: string;
-    from_lang?: string;
-    to_lang: string;
-    optimize_math_formula?: boolean;
-  }): Promise<CreateTranslationResponse> {
-    const formData = new FormData();
-
-    // 支持本地文件上传
-    if (params.file_path) {
-      const fileBuffer = readFileSync(params.file_path);
-      const blob = new Blob([fileBuffer]);
-      formData.append("file", blob, basename(params.file_path));
-    } else if (params.file_url) {
-      formData.append("file_url", params.file_url);
-    } else {
-      throw new Error("Either file_path or file_url must be provided");
-    }
-
-    if (params.from_lang) {
-      formData.append("from_lang", params.from_lang);
-    }
-
-    formData.append("to_lang", params.to_lang);
-
-    if (params.optimize_math_formula === true) {
-      formData.append("optimize_math_formula", "true");
-    }
-
-    const response = await fetch(`${this.baseURL}/v1/translations`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: formData,
-    });
-
+  private async unwrapResponse<T>(response: Response): Promise<T> {
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = await response.text().catch(() => '');
+      const detail = errorText ? ` ${errorText}` : '';
       throw new Error(
-        `API request failed: ${response.status} ${response.statusText}. ${errorText}`
+        `API request failed: ${response.status} ${response.statusText}.${detail}`.trim()
       );
     }
 
-    const result =
-      (await response.json()) as SupprAPIResponse<CreateTranslationResponse>;
-
+    const result = (await response.json()) as SupprAPIResponse<T>;
     if (result.code !== 0) {
-      throw new Error(result.msg || "API request failed");
+      throw new Error(
+        result.msg
+          ? `${result.msg} (code: ${result.code})`
+          : `API business error (code: ${result.code})`
+      );
     }
-
     return result.data;
   }
 
   /**
-   * 获取翻译任务详情
+   * 创建文档翻译任务（支持本地文件上传与远程 URL）
+   */
+  async createTranslation(
+    params: CreateTranslationParams
+  ): Promise<CreateTranslationResponse> {
+    const filePath = params.file_path?.trim();
+    const fileUrl = params.file_url?.trim();
+    const fileName = params.file_name?.trim();
+    const fromLang = params.from_lang?.trim();
+    const toLang = params.to_lang?.trim();
+
+    if (!filePath && !fileUrl) {
+      throw new Error('Either file_path or file_url must be provided');
+    }
+    if (filePath && fileUrl) {
+      throw new Error('Provide either file_path or file_url, not both');
+    }
+    if (!toLang) {
+      throw new Error('to_lang is required');
+    }
+
+    if (filePath) {
+      const formData = new FormData();
+      const fileBuffer = readFileSync(filePath);
+      const blob = new Blob([fileBuffer]);
+      const uploadName = fileName || basename(filePath);
+      formData.append('file', blob, uploadName);
+      if (fileName) {
+        formData.append('file_name', fileName);
+      }
+      if (fromLang) {
+        formData.append('from_lang', fromLang);
+      }
+      formData.append('to_lang', toLang);
+      if (typeof params.optimize_math_formula === 'boolean') {
+        formData.append(
+          'optimize_math_formula',
+          String(params.optimize_math_formula)
+        );
+      }
+      if (typeof params.keep_entity_consistency === 'boolean') {
+        formData.append(
+          'keep_entity_consistency',
+          String(params.keep_entity_consistency)
+        );
+      }
+
+      const response = await this.fetchImpl(`${this.baseURL}/v1/translations`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: formData,
+      });
+
+      return this.unwrapResponse<CreateTranslationResponse>(response);
+    }
+
+    const jsonBody: Record<string, unknown> = {
+      file_url: fileUrl,
+      to_lang: toLang,
+    };
+    if (fileName) {
+      jsonBody.file_name = fileName;
+    }
+    if (fromLang) {
+      jsonBody.from_lang = fromLang;
+    }
+    if (typeof params.optimize_math_formula === 'boolean') {
+      jsonBody.optimize_math_formula = params.optimize_math_formula;
+    }
+    if (typeof params.keep_entity_consistency === 'boolean') {
+      jsonBody.keep_entity_consistency = params.keep_entity_consistency;
+    }
+
+    const response = await this.fetchImpl(`${this.baseURL}/v1/translations`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify(jsonBody),
+    });
+
+    return this.unwrapResponse<CreateTranslationResponse>(response);
+  }
+
+  /**
+   * 获取单个翻译任务详情
    */
   async getTranslation(taskId: string): Promise<TranslationTask> {
-    const response = await fetch(`${this.baseURL}/v1/translations/${taskId}`, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(
-        `API request failed: ${response.status} ${response.statusText}`
-      );
+    const cleanTaskId = taskId?.trim();
+    if (!cleanTaskId) {
+      throw new Error('task_id is required');
     }
 
-    const result = (await response.json()) as SupprAPIResponse<TranslationTask>;
+    const response = await this.fetchImpl(
+      `${this.baseURL}/v1/translations/${encodeURIComponent(cleanTaskId)}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+      }
+    );
 
-    if (result.code !== 0) {
-      throw new Error(result.msg || "API request failed");
-    }
-
-    return result.data;
+    return this.unwrapResponse<TranslationTask>(response);
   }
 
   /**
-   * 获取翻译任务列表
+   * 分页获取翻译任务列表
    */
   async listTranslations(params?: {
     offset?: number;
@@ -117,65 +177,83 @@ export class SupprClient {
   }): Promise<TranslationListResponse> {
     const searchParams = new URLSearchParams();
     if (params?.offset !== undefined) {
-      searchParams.append("offset", String(params.offset));
+      searchParams.append('offset', String(params.offset));
     }
     if (params?.limit !== undefined) {
-      searchParams.append("limit", String(params.limit));
+      searchParams.append('limit', String(params.limit));
     }
 
+    const queryString = searchParams.toString();
     const url = `${this.baseURL}/v1/translations${
-      searchParams.toString() ? `?${searchParams.toString()}` : ""
+      queryString ? `?${queryString}` : ''
     }`;
 
-    const response = await fetch(url, {
-      method: "GET",
+    const response = await this.fetchImpl(url, {
+      method: 'GET',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
       },
     });
 
-    if (!response.ok) {
-      throw new Error(
-        `API request failed: ${response.status} ${response.statusText}`
-      );
-    }
-
-    const result =
-      (await response.json()) as SupprAPIResponse<TranslationListResponse>;
-
-    if (result.code !== 0) {
-      throw new Error(result.msg || "API request failed");
-    }
-
-    return result.data;
+    return this.unwrapResponse<TranslationListResponse>(response);
   }
 
   /**
-   * 文献语义搜索
+   * 停止正在进行的翻译任务并退还积分
    */
-  async searchDocuments(params: DocSearchRequest): Promise<DocSearchResponse> {
-    const response = await fetch(`${this.baseURL}/v1/docs/semantic_search`, {
-      method: "POST",
+  async stopTranslation(
+    taskId: string,
+    reason?: string
+  ): Promise<StopTranslationResponse> {
+    const cleanTaskId = taskId?.trim();
+    if (!cleanTaskId) {
+      throw new Error('task_id is required');
+    }
+
+    const searchParams = new URLSearchParams();
+    const cleanReason = reason?.trim();
+    if (cleanReason) {
+      searchParams.append('reason', cleanReason);
+    }
+    const queryString = searchParams.toString();
+    const url = `${this.baseURL}/v1/translations/${encodeURIComponent(
+      cleanTaskId
+    )}/stop${queryString ? `?${queryString}` : ''}`;
+
+    const response = await this.fetchImpl(url, {
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
         Authorization: `Bearer ${this.apiKey}`,
       },
-      body: JSON.stringify(params),
     });
 
-    if (!response.ok) {
-      throw new Error(
-        `API request failed: ${response.status} ${response.statusText}`
-      );
+    return this.unwrapResponse<StopTranslationResponse>(response);
+  }
+
+  /**
+   * 文献语义检索
+   */
+  async searchDocuments(params: DocSearchRequest): Promise<DocSearchResponse> {
+    const cleanQuery = params.query?.trim();
+    if (!cleanQuery) {
+      throw new Error('query is required');
     }
 
-    const result =
-      (await response.json()) as SupprAPIResponse<DocSearchResponse>;
+    const response = await this.fetchImpl(
+      `${this.baseURL}/v1/docs/semantic_search`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          ...params,
+          query: cleanQuery,
+        }),
+      }
+    );
 
-    if (result.code !== 0) {
-      throw new Error(result.msg || "API request failed");
-    }
-
-    return result.data;
+    return this.unwrapResponse<DocSearchResponse>(response);
   }
 }

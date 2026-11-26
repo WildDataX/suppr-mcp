@@ -1,53 +1,33 @@
-# Suppr MCP - Usage Guide | 提供文档翻译及中文搜Pubmed的MCP服务 | Suppr超能文献
+# Suppr MCP Server | 提供文档翻译及中文搜 PubMed 的 MCP 服务 | 超能文献
 
-# Suppr MCP Server
+> **[超能文献（Suppr）](https://suppr.wilddata.cn)** 是由 [数野科技（WildData）](https://www.wilddata.cn) 推出的 AI 驱动学术文献检索与科研辅助平台。`suppr-mcp` 将超能文献的**保版式文档翻译**与**中英文语义搜 PubMed** 能力直接接入你的 AI 编程与科研助手。
 
-> **[Suppr](https://suppr.wilddata.cn)** (超能文献) is an AI-powered academic tools platform by [WildData](https://wilddata.cn). This MCP server brings document translation and literature search capabilities to AI assistants.
-
-🌐 **AI Document Translation** — Translate PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), TXT, and HTML documents across 13 languages. Preserves original formatting. Automatic source language detection.
-
-🔬 **PubMed Academic Search** — Semantic literature discovery across millions of biomedical research papers. Returns structured metadata: DOI, PMID, journal impact factor, citation counts, author affiliations, abstracts, and direct paper links.
-
-🤖 **MCP Compatible** — Works with Claude Desktop, Cursor, Windsurf, and any [Model Context Protocol](https://modelcontextprotocol.io) client.
+- **AI 文档翻译**：支持 PDF（含无文字层扫描版 PDF 自动 OCR 翻译）、Word（`.docx`）、Excel（`.xlsx`）、PowerPoint（`.pptx`）、TXT、HTML 等格式（单文件最高 **300MB**），支持源语言自动识别、多语种互译、有文字层 PDF 数学公式优化，以及全文专名译法统一（`keep_entity_consistency`）。
+- **PubMed 学术文献检索**：无需手写布尔表达式或记忆 MeSH 词表，直接输入中文或英文自然语言问题，返回标题、摘要、DOI、PMID、影响因子、被引次数、作者机构等结构化元数据。
+- **标准 MCP 协议**：开箱支持 Claude Code、Claude Desktop、Cursor、Windsurf、Codex、Cherry Studio 等任意 [Model Context Protocol](https://modelcontextprotocol.io) 客户端。
 
 [![npm version](https://img.shields.io/npm/v/suppr-mcp)](https://www.npmjs.com/package/suppr-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## Install
+---
 
-\`\`\`bash
-npx suppr-mcp
-\`\`\`
+## 快速接入
 
-## Quick Start
+### 1. 获取 API Key
 
-### 1. 安装
+前往 [超能文献 API 密钥管理页](https://suppr.wilddata.cn/api-keys) 注册并创建 API Key。
 
-全局安装：
-```bash
-npm install -g suppr-mcp
-```
+### 2. 在主流 Agent 客户端中配置
 
-或者使用 npx（无需安装）：
-```bash
-npx suppr-mcp
-```
-
-### 2. 获取 API Key
-
-访问 [Suppr API](https://suppr.wilddata.cn/api-keys) 获取您的 API 密钥。
-
-### 3. 配置环境变量
+#### Claude Code（命令行一键添加）
 
 ```bash
-export SUPPR_API_KEY=your_api_key_here
+claude mcp add suppr -e SUPPR_API_KEY=your_api_key_here -- npx -y suppr-mcp
 ```
 
-### 4. 在 MCP 客户端中使用
+#### Claude Desktop / Cursor / Windsurf / Cherry Studio
 
-#### Claude Desktop 配置
-
-编辑 `~/Library/Application Support/Claude/claude_desktop_config.json`（macOS）或相应配置文件：
+在客户端的 `mcpServers` 配置文件中添加：
 
 ```json
 {
@@ -63,41 +43,45 @@ export SUPPR_API_KEY=your_api_key_here
 }
 ```
 
-或者使用全局安装：
+如果希望全局安装以省去首次拉取时间：
 
-```json
-{
-  "mcpServers": {
-    "suppr": {
-      "command": "suppr-mcp",
-      "env": {
-        "SUPPR_API_KEY": "your_api_key_here"
-      }
-    }
-  }
-}
+```bash
+npm install -g suppr-mcp
 ```
 
-## 可用工具
+然后将 `"command"` 改为 `"suppr-mcp"`（去掉 `"args"`）即可。
 
-### 1. create_translation - 创建翻译任务
+---
 
-创建文档翻译任务。
+## 可用工具一览（共 5 个）
+
+### 1. `create_translation` — 创建文档翻译任务
+
+支持上传本地文件（`file_path`）或传入公开文档链接（`file_url`）。
 
 **参数：**
-- `file_path` (file_path 和 file_url 二选一): 源文件路径
-- `file_url` (file_path 和 file_url 二选一): 要翻译的文档 URL
-- `to_lang` (必填): 目标语言代码
-- `from_lang` (可选): 源语言代码（默认自动检测）
-- `optimize_math_formula` (可选): 优化数学公式（仅 1–50 页的 PDF，默认 false）
+- `file_path`（与 `file_url` 二选一）：本地待翻译文件路径
+- `file_url`（与 `file_url` / `file_path` 二选一）：公开可访问的文档 URL
+- `file_name`（可选）：自定义源文件名（如 `paper.pdf`）
+- `to_lang`（必填）：目标语言代码（如 `zh-cn`、`en`、`ja`、`ko`）
+- `from_lang`（可选）：源语言代码，默认 `auto`（自动检测）
+- `optimize_math_formula`（可选）：优化数学公式（仅对有文字层的 PDF 生效，默认 `false`；无页数限制；扫描版 PDF 自动忽略且不额外收费）
+- `keep_entity_consistency`（可选）：尽量统一全文专有名词与术语译法（默认 `false`）
+
+**扫描件与空文件说明：**
+- 无文字层的扫描版 PDF 会自动先识别文字再翻译（每页 30 积分；开启 `keep_entity_consistency` 另加每页 10 积分）。
+- 不含可翻译文字的文件会在扣费前被拒绝（业务码 `9331`，返回具体原因），不会消耗积分。
+- API 单文件大小上限为 **300MB**（免费用户网页端为 5MB，详见官网定价页）。
 
 **示例：**
 ```json
 {
-  "file_url": "https://example.com/document.pdf",
-  "to_lang": "en",
-  "from_lang": "zh-cn",
-  "optimize_math_formula": true
+  "file_url": "https://example.com/paper.pdf",
+  "file_name": "paper.pdf",
+  "from_lang": "en",
+  "to_lang": "zh-cn",
+  "optimize_math_formula": true,
+  "keep_entity_consistency": true
 }
 ```
 
@@ -107,228 +91,81 @@ export SUPPR_API_KEY=your_api_key_here
   "task_id": "02a6c6d1-3f70-4a5a-80bc-971d53a37bb1",
   "status": "INIT",
   "consumed_point": 453,
-  "source_lang": "zh",
-  "target_lang": "en",
-  "optimize_math_formula": true
+  "source_lang": "en",
+  "target_lang": "zh-cn",
+  "optimize_math_formula": true,
+  "keep_entity_consistency": true
 }
 ```
 
-### 2. get_translation - 获取翻译详情
-
-获取翻译任务的详细信息和状态。
+### 2. `get_translation` — 查询翻译进度与下载链接
 
 **参数：**
-- `task_id` (必填): 翻译任务 ID
+- `task_id`（必填）：翻译任务 ID
 
-**示例：**
-```json
-{
-  "task_id": "02a6c6d1-3f70-4a5a-80bc-971d53a37bb1"
-}
-```
+**任务状态说明：**
+- `INIT`：已创建，等待处理
+- `PROGRESS`：翻译进行中（`progress` 为 `0`–`1` 进度）
+- `DONE`：翻译完成，可从 `target_file_url` 下载译文
+- `STOPPING` / `STOPPED`：正在停止或已停止（预扣积分自动退回）
+- `ERROR`：任务异常失败（查看 `error_msg`，预扣积分自动退回）
+
+### 3. `list_translations` — 分页查看历史翻译任务
+
+**参数：**
+- `offset`（可选）：分页偏移量，默认 `0`
+- `limit`（可选）：每页数量（`1`–`100`），默认 `20`
+
+### 4. `stop_translation` — 停止翻译任务并退还积分
+
+**参数：**
+- `task_id`（必填）：要停止的翻译任务 ID
+- `reason`（可选）：停止原因说明
 
 **返回：**
 ```json
 {
   "task_id": "02a6c6d1-3f70-4a5a-80bc-971d53a37bb1",
-  "status": "DONE",
-  "progress": 1.0,
-  "consumed_point": 453,
-  "source_file_name": "document.pdf",
-  "source_file_url": "https://example.com/source.pdf",
-  "target_file_url": "https://example.com/translated.pdf",
-  "source_lang": "zh",
-  "target_lang": "en",
-  "error_msg": null,
-  "optimize_math_formula": true
+  "status": "STOPPING",
+  "refunded_points": 453,
+  "message": "Stop signal sent. Points will be refunded when the task is stopped."
 }
 ```
 
-**任务状态说明：**
-- `INIT`: 初始化
-- `PROGRESS`: 进行中
-- `DONE`: 已完成
-- `ERROR`: 错误
-
-### 3. list_translations - 列出翻译任务
-
-获取翻译任务列表，支持分页。
+### 5. `search_documents` — 学术文献 AI 语义检索
 
 **参数：**
-- `offset` (可选): 分页偏移量，默认 0
-- `limit` (可选): 每页数量，默认 20
+- `query`（必填）：中文或英文自然语言查询（如 `"近三年 GLP-1 受体激动剂心血管获益临床试验"`）
+- `topk`（可选）：最大返回数量（`1`–`100`，默认 `20`）
+- `return_doc_keys`（可选）：按需指定返回字段数组（如 `["title", "abstract", "doi", "pmid", "publication", "pub_year", "impact_factor", "cited_by_num", "authors", "link"]`）
+- `auto_select`（可选）：是否由 AI 自动优选高相关文献，默认 `true`
 
-**示例：**
-```json
-{
-  "offset": 0,
-  "limit": 10
-}
-```
+---
 
-**返回：**
-```json
-{
-  "total": 42,
-  "offset": 0,
-  "limit": 10,
-  "list": [
-    {
-      "task_id": "...",
-      "status": "DONE",
-      "progress": 1.0,
-      ...
-    }
-  ]
-}
-```
+## 支持的语言代码
 
-### 4. search_documents - 文献搜索
+MCP 客户端对语言代码按字符串原样透传，不设本地白名单限制。默认覆盖 12 种高频语种，服务端扩展语言目录开启后支持最高 **152 种文档语言**（详见 [开放 API 文档](https://openapi.suppr.wilddata.cn/introduction.html)）。
 
-AI 驱动的文献语义搜索。
+- `auto` 仅可用于 `from_lang`（源语言自动检测），`to_lang` 必须明确指定且不能与源语言相同。
+- 区分书写体系的语言请保留完整后缀，不可截断：如塞尔维亚语 `sr-latn` / `sr-cyrl`、土库曼语 `tk-latn` / `tk-cyrl`。
+- 兼容历史 `zh` 代码，新接入建议显式使用 `zh-cn`（简体中文）或 `zh-tw`（繁体中文）。
 
-**参数：**
-- `query` (必填): 自然语言查询
-- `topk` (可选): 最大返回数量（1-100，默认 20）
-- `return_doc_keys` (可选): 指定返回字段
-- `auto_select` (可选): 自动选择最优结果（默认 true）
+常用语言代码速查：
+- `zh-cn`：简体中文 | `zh-tw`：繁体中文 | `en`：英语 | `ja`：日语 | `ko`：韩语
+- `fr`：法语 | `de`：德语 | `es`：西班牙语 | `ru`：俄语 | `pt`：葡萄牙语 | `it`：意大利语 | `pl`：波兰语 | `ar`：阿拉伯语
 
-**示例：**
-```json
-{
-  "query": "糖尿病最新研究进展",
-  "topk": 5,
-  "return_doc_keys": ["title", "abstract", "doi", "authors"],
-  "auto_select": true
-}
-```
+---
 
-**可用的返回字段：**
-- `title`: 标题
-- `abstract`: 摘要
-- `authors`: 作者列表
-- `doi`: DOI
-- `pmid`: PubMed ID
-- `link`: 链接
-- `publication`: 出版物
-- `pub_year`: 出版年份
-- 更多字段请参考 API 文档
+## 超能文献（Suppr）生态入口
 
-**返回：**
-```json
-{
-  "search_items": [
-    {
-      "doc": {
-        "title": "...",
-        "abstract": "...",
-        "authors": [...],
-        "doi": "...",
-        ...
-      },
-      "search_gateway": "pubmed"
-    }
-  ],
-  "consumed_points": 20
-}
-```
+| 产品与工具 | 链接 |
+| --- | --- |
+| 超能文献官网 | [suppr.wilddata.cn](https://suppr.wilddata.cn) |
+| AI 文档翻译 | [suppr.wilddata.cn/translate](https://suppr.wilddata.cn/translate) |
+| 深度研究（Deep Research） | [suppr.wilddata.cn/deep-research](https://suppr.wilddata.cn/deep-research) |
+| 开放 API 文档 | [openapi.suppr.wilddata.cn](https://openapi.suppr.wilddata.cn/introduction.html) |
+| Zotero 插件 | [WildDataX/suppr-zotero-plugin](https://github.com/WildDataX/suppr-zotero-plugin) |
+| Agent Skills 插件 | [WildDataX/suppr-skills](https://github.com/WildDataX/suppr-skills) |
+| 开源科研效率模板库 | [WildDataX/awesome-suppr-research-templates](https://github.com/WildDataX/awesome-suppr-research-templates) |
 
-## 支持的语言
-
-新增语言版本部署并启用后支持 [152 种文档语言](https://github.com/WildDataX/suppr-backend/blob/codex/document-languages/docs/plans/2026-10-09-document-translation-language-catalog.md)，例如 `bo`、`sr-latn` / `sr-cyrl`、`tk-latn` / `tk-cyrl`。新增版本未启用前，以服务端实际支持范围为准；以上两个文字变体不能互换。MCP 直接透传代码，不另维护语言白名单。`zh` 等历史 API 代码继续兼容，新调用建议明确使用 `zh-cn` 或 `zh-tw`。
-
-常用语言代码：
-- `en`: English (英语)
-- `zh-cn`: 简体中文
-- `zh-tw`: 繁体中文
-- `ko`: Korean (韩语)
-- `ja`: Japanese (日语)
-- `fr`: French (法语)
-- `de`: German (德语)
-- `es`: Spanish (西班牙语)
-- `ru`: Russian (俄语)
-- `ar`: Arabic (阿拉伯语)
-- `pt`: Portuguese (葡萄牙语)
-- `it`: Italian (意大利语)
-- `auto`: 自动检测，仅可用于源语言
-
-## 错误处理
-
-所有错误都会返回标准格式：
-
-```json
-{
-  "code": 非零错误码,
-  "msg": "错误信息",
-  "data": null
-}
-```
-
-常见错误：
-- **401**: API 密钥无效或未提供
-- **400**: 请求参数错误
-- **404**: 资源不存在
-
-## 使用示例
-
-### 在 Claude Desktop 中使用
-
-1. 配置好 API 密钥后重启 Claude Desktop
-
-2. 在对话中使用工具：
-
-**翻译文档：**
-> 请帮我翻译这个文档：https://example.com/paper.pdf，翻译成英文
-
-**搜索文献：**
-> 帮我搜索关于"深度学习在医学影像中的应用"的最新文献
-
-**查询翻译状态：**
-> 查看任务 02a6c6d1-3f70-4a5a-80bc-971d53a37bb1 的翻译进度
-
-## 常见问题
-
-### Q: 如何获取 API 密钥？
-A: 访问 https://suppr.wilddata.cn/api-keys 注册并获取 API 密钥。
-
-### Q: 支持哪些文档格式？
-A: 支持 PDF, DOCX, PPTX, XLSX, HTML, TXT, EPUB等常见格式。
-
-### Q: 翻译需要多长时间？
-A: 取决于文档大小，通常几分钟到十几分钟不等。可以使用 `get_translation` 查询进度。
-
-### Q: 如何下载翻译后的文档？
-A: 翻译完成后，`get_translation` 会返回 `target_file_url`，直接访问该链接下载。
-
-### Q: npx 运行失败？
-A: 确保 Node.js 版本 >= 18.0.0，并且设置了 SUPPR_API_KEY 环境变量。
-
-
-## 🔗 Suppr超能文献产品
-
-- **Zotero插件** : https://github.com/WildDataX/suppr-zotero-plugin
-- **官方网站**：[https://suppr.wilddata.cn](https://suppr.wilddata.cn)
-- **AI文档翻译**:https://suppr.wilddata.cn/translate/upload
-- **API服务**:https://openapi.suppr.wilddata.cn/introduction
-- **中文搜Pubmed**: https://suppr.wilddata.cn/
-- **深度研究**：[https://suppr.wilddata.cn/deep-research](https://suppr.wilddata.cn/deep-research)  
-- **GitHub组织**：[WildDataX](https://github.com/WildDataX)
-
-## 技术支持
-
-如需帮助，请联系：IT@wilddata.cn
-
-Made with ❤️ by [WildData](https://wilddata.cn)
-
-
-## Suppr Ecosystem
-
-| Product | Link |
-|---------|------|
-| 🌐 Suppr Platform | [suppr.wilddata.cn](https://suppr.wilddata.cn) |
-| 📖 API Documentation | [openapi.suppr.wilddata.cn](https://openapi.suppr.wilddata.cn/introduction.html) |
-| 🔌 Zotero Plugin | [suppr-zotero-plugin](https://github.com/WildDataX/suppr-zotero-plugin) |
-| 🤖 Claude Code Skills | [suppr-skills](https://github.com/WildDataX/suppr-skills) |
-| 🔬 Deep Research | [suppr.wilddata.cn/deep-research](https://suppr.wilddata.cn/deep-research) |
-| 📄 AI Translation | [suppr.wilddata.cn/translate/upload](https://suppr.wilddata.cn/translate/upload) |
-| 🔎 PubMed Search | [suppr.wilddata.cn](https://suppr.wilddata.cn/) |
+技术支持与合作联系：`IT@wilddata.cn`

@@ -1,210 +1,282 @@
+import { realpathSync } from 'fs';
+import { fileURLToPath } from 'url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { SupprClient } from './client.js';
 
-// Export SupprClient for direct usage
+// Export client and types for direct programmatic usage
 export { SupprClient } from './client.js';
+export type * from './types.js';
+
+export const SERVER_VERSION = '1.2.0';
+
+function toToolSuccess(payload: unknown) {
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(payload, null, 2),
+      },
+    ],
+  };
+}
+
+function toToolError(error: unknown) {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: `Error: ${errorMessage}`,
+      },
+    ],
+    isError: true,
+  };
+}
 
 /**
- * Suppr MCP Server
- * AI-powered document translation and literature search service
+ * Create and configure a Suppr MCP server instance bound to a SupprClient.
  */
+export function createSupprMcpServer(supprClient: SupprClient): McpServer {
+  const server = new McpServer({
+    name: 'suppr-mcp',
+    version: SERVER_VERSION,
+  });
 
-// Get API key from environment
-const API_KEY = process.env.SUPPR_API_KEY;
+  server.registerTool(
+    'create_translation',
+    {
+      title: 'Create Translation Task',
+      description:
+        'Create a document translation task via local file_path or remote file_url. Supports PDF (including OCR translation for scanned PDFs), DOCX, XLSX, PPTX, TXT, and HTML up to 300MB.',
+      inputSchema: {
+        file_path: z
+          .string()
+          .optional()
+          .describe(
+            'Local file path to translate (mutually exclusive with file_url)'
+          ),
+        file_url: z
+          .string()
+          .optional()
+          .describe(
+            'Public document URL to translate (mutually exclusive with file_path)'
+          ),
+        file_name: z
+          .string()
+          .optional()
+          .describe('Optional custom source file name (e.g., paper.pdf)'),
+        from_lang: z
+          .string()
+          .optional()
+          .describe(
+            'Source language code (optional, defaults to auto-detection)'
+          ),
+        to_lang: z
+          .string()
+          .describe(
+            'Target language code (required), e.g., zh-cn, zh-tw, en, ja, ko'
+          ),
+        optimize_math_formula: z
+          .boolean()
+          .optional()
+          .describe(
+            'Optimize math formulas for text-layer PDFs (default: false; ignored without charge on scanned PDFs)'
+          ),
+        keep_entity_consistency: z
+          .boolean()
+          .optional()
+          .describe(
+            'Keep terminology and proper-noun translation consistent across the full document (default: false)'
+          ),
+      },
+    },
+    async ({
+      file_path,
+      file_url,
+      file_name,
+      from_lang,
+      to_lang,
+      optimize_math_formula,
+      keep_entity_consistency,
+    }) => {
+      try {
+        const result = await supprClient.createTranslation({
+          file_path,
+          file_url,
+          file_name,
+          from_lang,
+          to_lang,
+          optimize_math_formula,
+          keep_entity_consistency,
+        });
+        return toToolSuccess(result);
+      } catch (error) {
+        return toToolError(error);
+      }
+    }
+  );
 
-if (!API_KEY) {
-  console.error('Error: SUPPR_API_KEY environment variable is required');
-  console.error('Please set it before running: export SUPPR_API_KEY=your_api_key');
-  process.exit(1);
+  server.registerTool(
+    'get_translation',
+    {
+      title: 'Get Translation Status',
+      description:
+        'Get translation task status, progress, and translated document download URL (target_file_url).',
+      inputSchema: {
+        task_id: z.string().describe('Translation task ID'),
+      },
+    },
+    async ({ task_id }) => {
+      try {
+        const result = await supprClient.getTranslation(task_id);
+        return toToolSuccess(result);
+      } catch (error) {
+        return toToolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'list_translations',
+    {
+      title: 'List Translation Tasks',
+      description:
+        'List historical translation tasks for the current API key with pagination.',
+      inputSchema: {
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('Pagination offset (default: 0)'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe('Results per page, 1-100 (default: 20)'),
+      },
+    },
+    async ({ offset, limit }) => {
+      try {
+        const result = await supprClient.listTranslations({ offset, limit });
+        return toToolSuccess(result);
+      } catch (error) {
+        return toToolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'stop_translation',
+    {
+      title: 'Stop Translation Task',
+      description:
+        'Stop an in-progress translation task and automatically refund reserved points.',
+      inputSchema: {
+        task_id: z.string().describe('Translation task ID to stop'),
+        reason: z
+          .string()
+          .optional()
+          .describe('Optional reason for stopping the task'),
+      },
+    },
+    async ({ task_id, reason }) => {
+      try {
+        const result = await supprClient.stopTranslation(task_id, reason);
+        return toToolSuccess(result);
+      } catch (error) {
+        return toToolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'search_documents',
+    {
+      title: 'Search Academic Literature',
+      description:
+        'AI-driven semantic search for PubMed and academic literature using Chinese or English natural language queries.',
+      inputSchema: {
+        query: z
+          .string()
+          .describe(
+            'Natural language query in Chinese or English, e.g., "GLP-1 receptor agonist cardiovascular outcomes"'
+          ),
+        topk: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe('Max results to return (1-100, default: 20)'),
+        return_doc_keys: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Specific metadata fields to return, e.g., ["title", "abstract", "doi", "pmid", "pub_year", "impact_factor"]'
+          ),
+        auto_select: z
+          .boolean()
+          .optional()
+          .describe('AI relevance filtering (default: true)'),
+      },
+    },
+    async ({ query, topk, return_doc_keys, auto_select }) => {
+      try {
+        const result = await supprClient.searchDocuments({
+          query,
+          topk,
+          return_doc_keys,
+          auto_select,
+        });
+        return toToolSuccess(result);
+      } catch (error) {
+        return toToolError(error);
+      }
+    }
+  );
+
+  return server;
 }
 
-// Create Suppr API client
-const supprClient = new SupprClient(API_KEY);
-
-// Create MCP server using high-level API
-const server = new McpServer({
-  name: 'suppr-mcp',
-  version: '1.1.7',
-});
-
-// Register document translation tools
-server.registerTool(
-  'create_translation',
-  {
-    title: 'Create Translation Task',
-    description: 'Create a document translation task. Supports file upload via path or URL.',
-    inputSchema: {
-      file_path: z.string().optional().describe('Local file path to translate (mutually exclusive with file_url)'),
-      file_url: z.string().optional().describe('Document URL to translate (mutually exclusive with file_path)'),
-      from_lang: z.string().optional().describe('Source language code (optional, auto-detect if not specified)'),
-      to_lang: z.string().describe('Target language code (required), e.g., en, zh, ko, ja'),
-      optimize_math_formula: z.boolean().optional().describe('Optimize math formulas (PDF only)'),
-    },
-  },
-  async ({ file_path, file_url, from_lang, to_lang, optimize_math_formula }) => {
-    try {
-      const result = await supprClient.createTranslation({
-        file_path,
-        file_url,
-        from_lang,
-        to_lang,
-        optimize_math_formula,
-      });
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: ${errorMessage}`,
-          },
-        ],
-        isError: true,
-      };
-    }
+function isDirectExecution(): boolean {
+  if (!process.argv[1]) {
+    return false;
   }
-);
-
-server.registerTool(
-  'get_translation',
-  {
-    title: 'Get Translation Status',
-    description: 'Get translation task details and status. Use this to check progress and get result URLs.',
-    inputSchema: {
-      task_id: z.string().describe('Translation task ID'),
-    },
-  },
-  async ({ task_id }) => {
-    try {
-      const result = await supprClient.getTranslation(task_id);
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: ${errorMessage}`,
-          },
-        ],
-        isError: true,
-      };
-    }
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return process.argv[1].endsWith('index.js');
   }
-);
+}
 
-server.registerTool(
-  'list_translations',
-  {
-    title: 'List Translation Tasks',
-    description: 'List translation tasks with pagination. View all historical translation tasks.',
-    inputSchema: {
-      offset: z.number().optional().describe('Pagination offset (default: 0)'),
-      limit: z.number().optional().describe('Results per page (default: 20)'),
-    },
-  },
-  async ({ offset, limit }) => {
-    try {
-      const result = await supprClient.listTranslations({
-        offset,
-        limit,
-      });
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: ${errorMessage}`,
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-// Register literature search tool
-server.registerTool(
-  'search_documents',
-  {
-    title: 'Search Academic Literature',
-    description: 'AI-driven semantic search for academic literature. Input natural language query to find relevant papers.',
-    inputSchema: {
-      query: z.string().describe('Natural language query, e.g., "latest diabetes research"'),
-      topk: z.number().optional().describe('Max results to return (1-100, default: 20)'),
-      return_doc_keys: z.array(z.string()).optional().describe('Specific fields to return, e.g., ["title", "abstract", "doi"]'),
-      auto_select: z.boolean().optional().describe('Auto-select best results (default: true)'),
-    },
-  },
-  async ({ query, topk, return_doc_keys, auto_select }) => {
-    try {
-      const result = await supprClient.searchDocuments({
-        query,
-        topk,
-        return_doc_keys,
-        auto_select,
-      });
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: ${errorMessage}`,
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-// Start server
 async function main() {
+  const apiKey = process.env.SUPPR_API_KEY?.trim();
+  if (!apiKey) {
+    console.error('Error: SUPPR_API_KEY environment variable is required');
+    console.error(
+      'Please set it before running: export SUPPR_API_KEY=your_api_key'
+    );
+    process.exit(1);
+  }
+
+  const supprClient = new SupprClient(apiKey);
+  const server = createSupprMcpServer(supprClient);
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error('Suppr MCP Server running on stdio');
+  console.error(`Suppr MCP Server v${SERVER_VERSION} running on stdio`);
 }
 
-main().catch((error) => {
-  console.error('Server error:', error);
-  process.exit(1);
-});
+if (isDirectExecution()) {
+  main().catch((error) => {
+    console.error('Server error:', error);
+    process.exit(1);
+  });
+}

@@ -1,6 +1,7 @@
 import { Blob } from 'buffer';
 import { readFileSync } from 'fs';
 import { basename } from 'path';
+import { getConfigFilePath, setting } from './config.js';
 import type {
   CreateTranslationParams,
   CreateTranslationResponse,
@@ -12,30 +13,51 @@ import type {
   TranslationTask,
 } from './types.js';
 
+export type ApiKeyProvider = string | (() => string | undefined);
+
 export interface SupprClientOptions {
   baseURL?: string;
   fetchImpl?: typeof fetch;
 }
+
+export const MISSING_API_KEY_MESSAGE =
+  'SUPPR_API_KEY is not configured. Create a key at https://suppr.wilddata.cn/api-keys and pass it via SUPPR_API_KEY or save it once to ~/.config/suppr/.env (chmod 600).';
 
 /**
  * Suppr Open API Client
  */
 export class SupprClient {
   private readonly baseURL: string;
-  private readonly apiKey: string;
+  private readonly apiKeyProvider: () => string | undefined;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(apiKey: string, options: SupprClientOptions = {}) {
-    const trimmedKey = apiKey?.trim();
-    if (!trimmedKey) {
-      throw new Error('API key is required');
+  constructor(apiKey?: ApiKeyProvider, options: SupprClientOptions = {}) {
+    if (typeof apiKey === 'function') {
+      this.apiKeyProvider = apiKey;
+    } else if (typeof apiKey === 'string') {
+      const trimmed = apiKey.trim();
+      if (!trimmed) {
+        throw new Error('API key is required');
+      }
+      this.apiKeyProvider = () => trimmed;
+    } else {
+      this.apiKeyProvider = () => setting('SUPPR_API_KEY');
     }
-    this.apiKey = trimmedKey;
-    this.baseURL = (options.baseURL ?? 'https://api.suppr.wilddata.cn').replace(
-      /\/+$/,
-      ''
-    );
+
+    const configuredBase =
+      options.baseURL ?? setting('SUPPR_BASE_URL') ?? 'https://api.suppr.wilddata.cn';
+    this.baseURL = configuredBase.replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  private requireApiKey(): string {
+    const key = this.apiKeyProvider()?.trim();
+    if (!key) {
+      throw new Error(
+        `${MISSING_API_KEY_MESSAGE} (checked SUPPR_API_KEY and ${getConfigFilePath()})`
+      );
+    }
+    return key;
   }
 
   private async unwrapResponse<T>(response: Response): Promise<T> {
@@ -59,6 +81,54 @@ export class SupprClient {
   }
 
   /**
+   * 文献语义检索
+   */
+  async searchDocuments(params: DocSearchRequest): Promise<DocSearchResponse> {
+    const cleanQuery = params.query?.trim();
+    if (!cleanQuery) {
+      throw new Error('query is required');
+    }
+    const rawMode = params.search_mode?.trim();
+    let normalizedMode: 'basic' | 'deep' | undefined;
+    if (rawMode) {
+      const lower = rawMode.toLowerCase();
+      if (lower !== 'basic' && lower !== 'deep') {
+        throw new Error('search_mode must be "basic" or "deep"');
+      }
+      normalizedMode = lower;
+    }
+
+    const apiKey = this.requireApiKey();
+    const payload: Record<string, unknown> = {
+      ...params,
+      query: cleanQuery,
+    };
+    if (normalizedMode) {
+      payload.search_mode = normalizedMode;
+    } else {
+      delete payload.search_mode;
+    }
+    // Deep mode always enables AI relevance filtering on the server.
+    if (normalizedMode === 'deep') {
+      payload.auto_select = true;
+    }
+
+    const response = await this.fetchImpl(
+      `${this.baseURL}/v1/docs/semantic_search`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    return this.unwrapResponse<DocSearchResponse>(response);
+  }
+
+  /**
    * 创建文档翻译任务（支持本地文件上传与远程 URL）
    */
   async createTranslation(
@@ -79,6 +149,8 @@ export class SupprClient {
     if (!toLang) {
       throw new Error('to_lang is required');
     }
+
+    const apiKey = this.requireApiKey();
 
     if (filePath) {
       const formData = new FormData();
@@ -109,7 +181,7 @@ export class SupprClient {
       const response = await this.fetchImpl(`${this.baseURL}/v1/translations`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
         },
         body: formData,
       });
@@ -138,7 +210,7 @@ export class SupprClient {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(jsonBody),
     });
@@ -155,12 +227,13 @@ export class SupprClient {
       throw new Error('task_id is required');
     }
 
+    const apiKey = this.requireApiKey();
     const response = await this.fetchImpl(
       `${this.baseURL}/v1/translations/${encodeURIComponent(cleanTaskId)}`,
       {
         method: 'GET',
         headers: {
-          Authorization: `Bearer ${this.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
         },
       }
     );
@@ -175,6 +248,7 @@ export class SupprClient {
     offset?: number;
     limit?: number;
   }): Promise<TranslationListResponse> {
+    const apiKey = this.requireApiKey();
     const searchParams = new URLSearchParams();
     if (params?.offset !== undefined) {
       searchParams.append('offset', String(params.offset));
@@ -191,7 +265,7 @@ export class SupprClient {
     const response = await this.fetchImpl(url, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
       },
     });
 
@@ -210,6 +284,7 @@ export class SupprClient {
       throw new Error('task_id is required');
     }
 
+    const apiKey = this.requireApiKey();
     const searchParams = new URLSearchParams();
     const cleanReason = reason?.trim();
     if (cleanReason) {
@@ -223,53 +298,10 @@ export class SupprClient {
     const response = await this.fetchImpl(url, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
       },
     });
 
     return this.unwrapResponse<StopTranslationResponse>(response);
-  }
-
-  /**
-   * 文献语义检索
-   */
-  async searchDocuments(params: DocSearchRequest): Promise<DocSearchResponse> {
-    const cleanQuery = params.query?.trim();
-    if (!cleanQuery) {
-      throw new Error('query is required');
-    }
-    const rawMode = params.search_mode?.trim();
-    let normalizedMode: 'basic' | 'deep' | undefined;
-    if (rawMode) {
-      const lower = rawMode.toLowerCase();
-      if (lower !== 'basic' && lower !== 'deep') {
-        throw new Error('search_mode must be "basic" or "deep"');
-      }
-      normalizedMode = lower;
-    }
-
-    const payload: Record<string, unknown> = {
-      ...params,
-      query: cleanQuery,
-    };
-    if (normalizedMode) {
-      payload.search_mode = normalizedMode;
-    } else {
-      delete payload.search_mode;
-    }
-
-    const response = await this.fetchImpl(
-      `${this.baseURL}/v1/docs/semantic_search`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify(payload),
-      }
-    );
-
-    return this.unwrapResponse<DocSearchResponse>(response);
   }
 }

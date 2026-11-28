@@ -4,9 +4,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { SupprClient } from './client.js';
+import { getConfigFilePath, setting } from './config.js';
 
-// Export client and types for direct programmatic usage
-export { SupprClient } from './client.js';
+// Export client, config helpers, and types for direct programmatic usage
+export { SupprClient, MISSING_API_KEY_MESSAGE } from './client.js';
+export { getConfigFilePath, setting } from './config.js';
 export type * from './types.js';
 
 export const SERVER_VERSION = '1.3.0';
@@ -45,11 +47,68 @@ export function createSupprMcpServer(supprClient: SupprClient): McpServer {
   });
 
   server.registerTool(
+    'search_documents',
+    {
+      title: 'Search Academic Literature',
+      description:
+        'AI-driven semantic search for PubMed and scholarly literature using Chinese or English natural language queries. Returns real, verifiable metadata (PMID, DOI, abstract, journal, impact factor, citations).',
+      inputSchema: {
+        query: z
+          .string()
+          .describe(
+            'Natural language research question in Chinese or English, e.g., "GLP-1 receptor agonist heart failure clinical trials"'
+          ),
+        topk: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe(
+            'Candidate recall limit (1-100, default: 20); returns up to topk relevant papers after AI filtering'
+          ),
+        return_doc_keys: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Specific metadata fields to return, e.g., ["title", "abstract", "doi", "pmid", "publication", "pub_year", "impact_factor", "cited_by_num", "link"]'
+          ),
+        auto_select: z
+          .boolean()
+          .optional()
+          .describe(
+            'Enable AI relevance filtering (default: true; configurable only in basic mode, fixed enabled in deep mode)'
+          ),
+        search_mode: z
+          .enum(['basic', 'deep'])
+          .optional()
+          .describe(
+            'Search mode: "basic" (standard semantic search, default, costs 5 + ceil(0.25 * topk) credits, or 5 credits if auto_select=false) or "deep" (multi-perspective deep retrieval, costs 15 + ceil(0.5 * topk) credits)'
+          ),
+      },
+    },
+    async ({ query, topk, return_doc_keys, auto_select, search_mode }) => {
+      try {
+        const result = await supprClient.searchDocuments({
+          query,
+          topk,
+          return_doc_keys,
+          auto_select,
+          search_mode,
+        });
+        return toToolSuccess(result);
+      } catch (error) {
+        return toToolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
     'create_translation',
     {
       title: 'Create Translation Task',
       description:
-        'Create a document translation task via local file_path or remote file_url. Supports PDF (including OCR translation for scanned PDFs), DOCX, XLSX, PPTX, TXT, and HTML up to 300MB.',
+        'Create a layout-preserving document translation task via local file_path or remote file_url. Supports PDF (including automatic OCR translation for scanned PDFs), DOCX, XLSX, PPTX, TXT, and HTML up to 300MB.',
       inputSchema: {
         file_path: z
           .string()
@@ -82,7 +141,7 @@ export function createSupprMcpServer(supprClient: SupprClient): McpServer {
           .boolean()
           .optional()
           .describe(
-            'Optimize math formulas for text-layer PDFs (default: false; ignored without charge on scanned PDFs)'
+            'Optimize math formulas for text-layer PDFs (default: false; +10 credits/page; ignored without charge on scanned PDFs)'
           ),
         keep_entity_consistency: z
           .boolean()
@@ -123,7 +182,7 @@ export function createSupprMcpServer(supprClient: SupprClient): McpServer {
     {
       title: 'Get Translation Status',
       description:
-        'Get translation task status, progress, and translated document download URL (target_file_url).',
+        'Get translation task status, progress (0-1), and translated document download URL (target_file_url).',
       inputSchema: {
         task_id: z.string().describe('Translation task ID'),
       },
@@ -175,7 +234,7 @@ export function createSupprMcpServer(supprClient: SupprClient): McpServer {
     {
       title: 'Stop Translation Task',
       description:
-        'Stop an in-progress translation task and automatically refund reserved points.',
+        'Stop a queued or running translation task and automatically refund reserved credits.',
       inputSchema: {
         task_id: z.string().describe('Translation task ID to stop'),
         reason: z
@@ -187,59 +246,6 @@ export function createSupprMcpServer(supprClient: SupprClient): McpServer {
     async ({ task_id, reason }) => {
       try {
         const result = await supprClient.stopTranslation(task_id, reason);
-        return toToolSuccess(result);
-      } catch (error) {
-        return toToolError(error);
-      }
-    }
-  );
-
-  server.registerTool(
-    'search_documents',
-    {
-      title: 'Search Academic Literature',
-      description:
-        'AI-driven semantic search for PubMed and academic literature using Chinese or English natural language queries.',
-      inputSchema: {
-        query: z
-          .string()
-          .describe(
-            'Natural language query in Chinese or English, e.g., "GLP-1 receptor agonist cardiovascular outcomes"'
-          ),
-        topk: z
-          .number()
-          .int()
-          .min(1)
-          .max(100)
-          .optional()
-          .describe('Max results to return (1-100, default: 20)'),
-        return_doc_keys: z
-          .array(z.string())
-          .optional()
-          .describe(
-            'Specific metadata fields to return, e.g., ["title", "abstract", "doi", "pmid", "pub_year", "impact_factor"]'
-          ),
-        auto_select: z
-          .boolean()
-          .optional()
-          .describe('AI relevance filtering (default: true)'),
-        search_mode: z
-          .enum(['basic', 'deep'])
-          .optional()
-          .describe(
-            'Search mode: "basic" (standard semantic search, default) or "deep" (multi-round deep retrieval for complex research questions)'
-          ),
-      },
-    },
-    async ({ query, topk, return_doc_keys, auto_select, search_mode }) => {
-      try {
-        const result = await supprClient.searchDocuments({
-          query,
-          topk,
-          return_doc_keys,
-          auto_select,
-          search_mode,
-        });
         return toToolSuccess(result);
       } catch (error) {
         return toToolError(error);
@@ -265,16 +271,10 @@ function isDirectExecution(): boolean {
 }
 
 async function main() {
-  const apiKey = process.env.SUPPR_API_KEY?.trim();
-  if (!apiKey) {
-    console.error('Error: SUPPR_API_KEY environment variable is required');
-    console.error(
-      'Please set it before running: export SUPPR_API_KEY=your_api_key'
-    );
-    process.exit(1);
-  }
-
-  const supprClient = new SupprClient(apiKey);
+  // Start cleanly even when SUPPR_API_KEY is not set yet so MCP clients can
+  // connect and discover tools; each tool resolves SUPPR_API_KEY lazily from
+  // env or ~/.config/suppr/.env when called.
+  const supprClient = new SupprClient(() => setting('SUPPR_API_KEY'));
   const server = createSupprMcpServer(supprClient);
   const transport = new StdioServerTransport();
   await server.connect(transport);

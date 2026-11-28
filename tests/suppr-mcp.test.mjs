@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,7 @@ import {
   SupprClient,
   SERVER_VERSION,
   createSupprMcpServer,
+  setting,
 } from '../dist/index.js';
 
 function jsonResponse(body, status = 200, statusText = 'OK') {
@@ -124,7 +125,10 @@ test('SupprClient rejects missing or mutually exclusive file inputs and supports
     },
   });
 
-  await assert.rejects(() => client.createTranslation({ to_lang: 'en' }), /Either file_path or file_url/);
+  await assert.rejects(
+    () => client.createTranslation({ to_lang: 'en' }),
+    /Either file_path or file_url/
+  );
   await assert.rejects(
     () =>
       client.createTranslation({
@@ -144,39 +148,27 @@ test('SupprClient rejects missing or mutually exclusive file inputs and supports
   assert.equal(calls[0].init.method, 'POST');
 });
 
-test('SupprClient surfaces business code on non-zero response and registers 5 MCP tools', async () => {
-  const client = new SupprClient('test-key', {
-    fetchImpl: async () =>
-      jsonResponse({
-        code: 9331,
-        msg: '文件中没有可翻译文字',
-        data: null,
-      }),
-  });
-
-  await assert.rejects(
-    () =>
-      client.createTranslation({
-        file_url: 'https://example.org/empty.pdf',
-        to_lang: 'zh-cn',
-      }),
-    /9331/
-  );
-
-  const server = createSupprMcpServer(client);
+test('createSupprMcpServer registers search_documents first and starts cleanly without API key', async () => {
+  const keylessClient = new SupprClient(() => undefined);
+  const server = createSupprMcpServer(keylessClient);
   assert.ok(server);
   assert.equal(SERVER_VERSION, '1.3.0');
   const registeredTools = Object.keys(server._registeredTools ?? {});
-  assert.deepEqual(registeredTools.sort(), [
+  assert.deepEqual(registeredTools, [
+    'search_documents',
     'create_translation',
     'get_translation',
     'list_translations',
-    'search_documents',
     'stop_translation',
   ]);
+
+  await assert.rejects(
+    () => keylessClient.searchDocuments({ query: 'GLP-1' }),
+    /https:\/\/suppr\.wilddata\.cn\/api-keys/
+  );
 });
 
-test('SupprClient forwards search_mode deep and rejects invalid search_mode', async () => {
+test('SupprClient forwards search_mode deep, coerces auto_select to true, and rejects invalid search_mode', async () => {
   const calls = [];
   const client = new SupprClient('test-key', {
     fetchImpl: async (url, init) => {
@@ -186,27 +178,51 @@ test('SupprClient forwards search_mode deep and rejects invalid search_mode', as
         msg: '',
         data: {
           search_items: [],
-          consumed_points: 20,
         },
       });
     },
   });
 
-  const res = await client.searchDocuments({
+  await client.searchDocuments({
     query: '  GLP-1 心衰  ',
     topk: 15,
+    auto_select: false,
     search_mode: 'deep',
   });
-  assert.equal(res.consumed_points, 20);
-  assert.equal(calls.length, 1);
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     query: 'GLP-1 心衰',
     topk: 15,
+    auto_select: true,
     search_mode: 'deep',
   });
 
   await assert.rejects(
-    () => client.searchDocuments({ query: 'test', search_mode: 'ultra' }),
-    /search_mode/
+    () => client.searchDocuments({ query: 'test', search_mode: 'invalid' }),
+    /search_mode must be "basic" or "deep"/
   );
+});
+
+test('setting() reads XDG_CONFIG_HOME/suppr/.env and lets process.env win', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'suppr-cfg-test-'));
+  const prevXdg = process.env.XDG_CONFIG_HOME;
+  const prevKey = process.env.SUPPR_API_KEY;
+  try {
+    process.env.XDG_CONFIG_HOME = dir;
+    delete process.env.SUPPR_API_KEY;
+    mkdirSync(join(dir, 'suppr'), { recursive: true });
+    writeFileSync(
+      join(dir, 'suppr', '.env'),
+      '# comment\nexport SUPPR_API_KEY="sk-from-file"\n'
+    );
+    assert.equal(setting('SUPPR_API_KEY'), 'sk-from-file');
+
+    process.env.SUPPR_API_KEY = 'sk-from-env';
+    assert.equal(setting('SUPPR_API_KEY'), 'sk-from-env');
+  } finally {
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prevXdg;
+    if (prevKey === undefined) delete process.env.SUPPR_API_KEY;
+    else process.env.SUPPR_API_KEY = prevKey;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

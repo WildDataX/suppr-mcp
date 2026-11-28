@@ -2,13 +2,13 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Suppr API",
-    "description": "# Suppr API\n\n专为第三方开发者与 AI Agent 设计的学术文献检索与专业文档翻译接口。\n\n## 服务功能\n- **文档翻译**: 支持 PDF（含扫描版 PDF OCR 识别翻译）、DOCX、XLSX、PPTX、TXT、HTML，保留排版结构，支持公式优化与全文专名一致性\n- **文献搜索**: 支持中英文自然语言的 PubMed 学术文献语义检索\n- **任务管理**: 实时查询任务进度、下载译文、随时停止任务并自动退回积分\n\n## 身份验证\n所有 API 端点均通过 API Key 鉴权：\n```\nAuthorization: Bearer YOUR_API_KEY\n```\n",
+    "description": "# Suppr API\n\n面向开发者与 AI Agent 的学术文献检索与保版式文档翻译接口。\n\n## 核心能力\n- **文献检索**: 支持中英文自然语言检索 PubMed 学术文献，提供 `basic`（标准）与 `deep`（多视角深度检索）两种模式\n- **文档翻译**: 支持 PDF（含无文字层扫描版 PDF 自动 OCR）、DOCX、XLSX、PPTX、TXT、HTML（最高 300MB），保留原文档版式，支持数学公式优化与全文专名一致性\n- **任务管理**: 实时查询任务进度、下载译文、随时停止任务并自动退回预扣积分\n\n## 身份验证\n所有业务接口通过 API Key 鉴权：\n```\nAuthorization: Bearer YOUR_API_KEY\n```\n",
     "contact": {
-      "name": "Suppr API Support",
-      "url": "https://openapi.suppr.wilddata.cn/introduction.html",
+      "name": "Suppr Developer Support",
+      "url": "https://suppr.wilddata.cn/developers",
       "email": "IT@wilddata.cn"
     },
-    "version": "v1.2.0"
+    "version": "v1.3.0"
   },
   "servers": [
     {
@@ -23,55 +23,74 @@
   ],
   "tags": [
     {
-      "name": "文档翻译",
-      "description": "AI 驱动的多格式文档翻译服务"
+      "name": "文献检索",
+      "description": "AI 驱动的 PubMed 学术文献自然语言语义检索"
     },
     {
-      "name": "文献搜索",
-      "description": "AI 驱动的学术文献语义检索服务"
+      "name": "文档翻译",
+      "description": "AI 驱动的多格式保版式文档翻译服务"
     }
   ],
   "paths": {
-    "/v1/translations": {
-      "get": {
-        "tags": ["文档翻译"],
-        "summary": "获取翻译任务列表",
-        "description": "分页获取当前 API Key 下的翻译任务列表，或通过 task_id 查询单个任务。",
-        "operationId": "03_listTranslations",
-        "parameters": [
-          {
-            "name": "task_id",
-            "in": "query",
-            "description": "翻译任务 ID（可选，提供时返回单个任务详情）",
-            "required": false,
-            "schema": { "type": "string" }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "分页偏移量",
-            "required": false,
-            "schema": { "type": "integer", "format": "int32", "default": 0 }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "每页数量（1-100）",
-            "required": false,
-            "schema": { "type": "integer", "format": "int32", "default": 20 }
+    "/v1/docs/semantic_search": {
+      "post": {
+        "tags": ["文献检索"],
+        "summary": "输入自然语言进行文献检索",
+        "description": "支持直接用中文或英文自然语言检索 PubMed 学术文献。可通过 search_mode 选择 basic（标准语义检索，默认，消耗 5 + 0.25 × topk 积分向上取整；auto_select=false 仅收 5 积分）或 deep（多视角深度检索，消耗 15 + 0.5 × topk 积分向上取整，固定启用 AI 优选）。",
+        "operationId": "01_searchDocuments",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIDocSearchByQueryReq"
+              }
+            }
           }
-        ],
+        },
         "responses": {
-          "200": { "description": "成功获取翻译任务列表" },
+          "200": {
+            "description": "文献检索成功",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "文献检索成功响应": {
+                    "value": {
+                      "code": 0,
+                      "data": {
+                        "search_items": [
+                          {
+                            "doc": {
+                              "title": "Lipid Accumulation Product Predicts Diabetes Remission After Bariatric Surgery in Chinese Patients with BMI < 35 kg/m: a Multicenter Cohort Study.",
+                              "doi": "10.1007/s11695-022-06003-1",
+                              "pmid": "35397038",
+                              "link": "https://pubmed.ncbi.nlm.nih.gov/35397038",
+                              "publication": "Obesity surgery",
+                              "pub_year": 2022,
+                              "impact_factor": 2.9
+                            },
+                            "search_gateway": "pubmed"
+                          }
+                        ]
+                      },
+                      "msg": ""
+                    }
+                  }
+                }
+              }
+            }
+          },
           "400": { "description": "请求参数错误" },
           "401": { "description": "API 密钥无效或未提供" }
         }
-      },
+      }
+    },
+    "/v1/translations": {
       "post": {
         "tags": ["文档翻译"],
-        "summary": "创建翻译任务",
+        "summary": "创建文档翻译任务",
         "description": "创建新的文档翻译任务（单文件最大 300MB）。支持 multipart/form-data 上传文件或 application/json 传入 file_url。无文字层的扫描版 PDF 会自动先识别文字再翻译（30 积分/页，开启专名一致性另加 10 积分/页）；无可翻译文字的文件在扣费前拒绝（业务码 9331）。",
-        "operationId": "01_createTranslation",
+        "operationId": "02_createTranslation",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -101,11 +120,11 @@
                   },
                   "optimize_math_formula": {
                     "type": "boolean",
-                    "description": "是否优化数学公式（仅支持有文字层的 PDF，额外 10 积分/页；扫描版 PDF 忽略且不收费），默认 false"
+                    "description": "是否优化数学公式（仅对有文字层的 PDF 按页加收 10 积分/页；扫描版 PDF 自动忽略且不收费），默认 false"
                   },
                   "keep_entity_consistency": {
                     "type": "boolean",
-                    "description": "是否尽量统一全文专名译法（默认 false；文本文件每 150 源文 token 另计 1 积分向上取整，扫描版 PDF 另加 10 积分/页）"
+                    "description": "是否尽量统一全文专名译法（默认 false；常规文档每 150 源文 token 另计 1 积分向上取整，扫描版 PDF 另加 10 积分/页）"
                   }
                 },
                 "required": ["to_lang"]
@@ -150,6 +169,40 @@
           "400": { "description": "请求参数错误" },
           "401": { "description": "API 密钥无效或未提供" }
         }
+      },
+      "get": {
+        "tags": ["文档翻译"],
+        "summary": "获取翻译任务列表",
+        "description": "分页获取当前 API Key 下的翻译任务列表，或通过 task_id 查询单个任务。",
+        "operationId": "04_listTranslations",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "query",
+            "description": "翻译任务 ID（可选，提供时返回单个任务详情）",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "分页偏移量",
+            "required": false,
+            "schema": { "type": "integer", "format": "int32", "default": 0 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "每页数量（1-100）",
+            "required": false,
+            "schema": { "type": "integer", "format": "int32", "default": 20 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "成功获取翻译任务列表" },
+          "400": { "description": "请求参数错误" },
+          "401": { "description": "API 密钥无效或未提供" }
+        }
       }
     },
     "/v1/translations/{task_id}": {
@@ -157,7 +210,7 @@
         "tags": ["文档翻译"],
         "summary": "获取翻译任务详情",
         "description": "根据 task_id 获取翻译任务进度及译文下载链接 target_file_url。",
-        "operationId": "02_getTranslation",
+        "operationId": "03_getTranslation",
         "parameters": [
           {
             "name": "task_id",
@@ -203,59 +256,6 @@
           "404": { "description": "未找到指定的翻译任务" }
         }
       }
-    },
-    "/v1/docs/semantic_search": {
-      "post": {
-        "tags": ["文献搜索"],
-        "summary": "输入自然语言进行文献检索",
-        "description": "支持中英文自然语言检索 PubMed 生物医学与多学科文献。",
-        "operationId": "01_searchDocuments",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/APIDocSearchByQueryReq"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "文献搜索成功",
-            "content": {
-              "application/json": {
-                "examples": {
-                  "文献搜索成功响应": {
-                    "value": {
-                      "code": 0,
-                      "data": {
-                        "search_items": [
-                          {
-                            "doc": {
-                              "title": "Lipid Accumulation Product Predicts Diabetes Remission After Bariatric Surgery in Chinese Patients with BMI < 35 kg/m: a Multicenter Cohort Study.",
-                              "doi": "10.1007/s11695-022-06003-1",
-                              "pmid": "35397038",
-                              "link": "https://pubmed.ncbi.nlm.nih.gov/35397038",
-                              "publication": "Obesity surgery",
-                              "pub_year": 2022
-                            },
-                            "search_gateway": "pubmed"
-                          }
-                        ],
-                        "consumed_points": 20
-                      },
-                      "msg": ""
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": { "description": "请求参数错误" },
-          "401": { "description": "API 密钥无效或未提供" }
-        }
-      }
     }
   },
   "components": {
@@ -266,27 +266,34 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "自然语言查询字符串",
-            "example": "糖尿病最新研究进展"
+            "description": "中文或英文自然语言查询字符串",
+            "example": "近三年 GLP-1 受体激动剂心衰临床试验"
           },
           "topk": {
             "type": "integer",
             "format": "int32",
-            "description": "最大返回结果数量，范围 1-100，默认 20",
+            "description": "候选检索条数上限（范围 1-100，默认 20），经 AI 优选后返回不超过 topk 条相关文献",
             "default": 20,
-            "example": 5
+            "example": 10
           },
           "return_doc_keys": {
             "type": "array",
             "description": "指定返回文献字段（可选，字符串数组）",
             "items": { "type": "string" },
-            "example": ["title", "abstract", "doi", "pmid", "pub_year", "impact_factor"]
+            "example": ["title", "abstract", "doi", "pmid", "publication", "pub_year", "impact_factor"]
           },
           "auto_select": {
             "type": "boolean",
-            "description": "是否自动筛选最相关结果，默认 true",
+            "description": "是否启用 AI 相关性优选（默认 true；仅 basic 可设为 false，deep 固定启用）",
             "default": true,
             "example": true
+          },
+          "search_mode": {
+            "type": "string",
+            "enum": ["basic", "deep"],
+            "description": "检索模式：basic（标准语义检索，默认）或 deep（多视角深度检索，消耗 15 + 0.5 × topk 积分，向上取整）",
+            "default": "basic",
+            "example": "basic"
           }
         }
       }
